@@ -1,34 +1,75 @@
+using EduHub.API.Middleware;
 using EduHub.Application.Clubs;
-using EduHub.Domain.Interfaces;
+using EduHub.Application.Events;
+using EduHub.Application.Registrations;
+using EduHub.Application.Reports;
+using EduHub.Domain.Abstractions;
+using EduHub.Infrastructure.Persistence;
+using EduHub.Infrastructure.Reports;
 using EduHub.Infrastructure.Repositories;
+using Microsoft.EntityFrameworkCore;
+using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// ── Đăng ký services (Dependency Injection) ──────────────────────────────
-builder.Services.AddScoped<IClubRepository, InMemoryClubRepository>();
-builder.Services.AddScoped<IMemberRepository, InMemoryMemberRepository>();
-
-builder.Services.AddScoped<GetClubsQueryHandler>();
-builder.Services.AddScoped<GetClubByIdQueryHandler>();
-builder.Services.AddScoped<CreateClubCommandHandler>();
-builder.Services.AddScoped<DeleteClubCommandHandler>();
+// Serilog: cấu hình đọc từ appsettings.json (mục "Serilog"), ghi log có cấu trúc ra console
+builder.Host.UseSerilog((ctx, cfg) => cfg
+    .ReadFrom.Configuration(ctx.Configuration)
+    .Enrich.FromLogContext());
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen(c =>
+builder.Services.AddSwaggerGen();
+
+// ProblemDetails (RFC 9457) + bộ xử lý lỗi toàn cục
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+
+// Connection string: hỗ trợ cả PostgreSQL (Host=...) và SQLite cục bộ (Data Source=...) khi máy không cài PostgreSQL/Docker
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection") ?? "Data Source=eduhub.db";
+var usePostgres = connectionString.Contains("Host=", StringComparison.OrdinalIgnoreCase)
+    || connectionString.Contains("Server=", StringComparison.OrdinalIgnoreCase);
+
+builder.Services.AddDbContext<EduHubDbContext>(options =>
 {
-    c.SwaggerDoc("v1", new() { Title = "EduHub API", Version = "v1" });
+    if (usePostgres)
+        options.UseNpgsql(connectionString);
+    else
+        options.UseSqlite(connectionString);
 });
+
+// Scoped: một DbContext cho mỗi request; repository, Unit of Work và handler cùng dùng chung nó
+builder.Services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+builder.Services.AddScoped<IClubRepository, EfClubRepository>();
+builder.Services.AddScoped<IEventRepository, EfEventRepository>();
+builder.Services.AddScoped<IRegistrationRepository, EfRegistrationRepository>();
+builder.Services.AddScoped<IEventReportQuery, DapperEventReportQuery>();
+builder.Services.AddScoped<ClubService>();
+builder.Services.AddScoped<EventService>();
+builder.Services.AddScoped<GetEventsQueryHandler>();
+builder.Services.AddScoped<RegisterForEventCommandHandler>();
+builder.Services.AddScoped<GetEventRegistrationsQueryHandler>();
+builder.Services.AddScoped<CancelRegistrationCommandHandler>();
 
 var app = builder.Build();
 
-// ── Middleware pipeline ───────────────────────────────────────────────────
-if (app.Environment.IsDevelopment())
+// Tự áp migration + seed khi khởi động (đặt Database__AutoMigrate=true, mặc định bật ở Development)
+if (app.Configuration.GetValue("Database:AutoMigrate", app.Environment.IsDevelopment()))
 {
-    app.UseSwagger();
-    app.UseSwaggerUI();
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<EduHubDbContext>();
+    if (usePostgres)
+        await db.Database.MigrateAsync();
+    else
+        await db.Database.EnsureCreatedAsync();
+    await db.SeedAsync();
 }
 
-app.MapControllers();
+app.UseSerilogRequestLogging(); // đứng trước UseExceptionHandler để log đúng mã trạng thái sau khi lỗi đã được đổi thành ProblemDetails
+app.UseExceptionHandler();      // bắt lỗi của mọi middleware/controller phía sau
+app.UseStatusCodePages();       // 404/405... không có body cũng trả ProblemDetails
 
+app.UseSwagger();
+app.UseSwaggerUI();
+app.MapControllers();
 app.Run();
