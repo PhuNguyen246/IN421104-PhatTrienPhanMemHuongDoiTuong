@@ -4,6 +4,10 @@ using EduHub.API.Security;
 using EduHub.Application.Abstractions;
 using EduHub.Application.Auth;
 using EduHub.Application.CheckIns;
+using EduHub.Application.Clubs;
+using EduHub.Application.Events;
+using EduHub.Application.Registrations;
+using EduHub.Domain.Interfaces;
 using EduHub.Infrastructure.Auth;
 using EduHub.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -42,16 +46,12 @@ builder.Services.AddSwaggerGen(c =>
     });
 });
 
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection") ?? "Data Source=eduhub_ch5.db";
-var usePostgres = connectionString.Contains("Host=", StringComparison.OrdinalIgnoreCase)
-    || connectionString.Contains("Server=", StringComparison.OrdinalIgnoreCase);
-
+// Có connection string -> PostgreSQL; không có -> EF Core in-memory (dev/test, không cần PostgreSQL)
+var conn = builder.Configuration.GetConnectionString("DefaultConnection");
 builder.Services.AddDbContext<EduHubDbContext>(o =>
 {
-    if (usePostgres)
-        o.UseNpgsql(connectionString);
-    else
-        o.UseSqlite(connectionString);
+    if (string.IsNullOrWhiteSpace(conn)) o.UseInMemoryDatabase("eduhub");
+    else o.UseNpgsql(conn);
 });
 
 // --- ASP.NET Core Identity: người dùng, vai trò, claim (lưu bằng EF Core) ---
@@ -77,6 +77,14 @@ builder.Services.AddScoped<ICheckInRepository, CheckInRepository>();
 builder.Services.AddScoped<LoginCommandHandler>();
 builder.Services.AddScoped<RefreshCommandHandler>();
 builder.Services.AddScoped<CheckInService>();
+builder.Services.AddScoped<IClubRepository, ClubRepository>();
+builder.Services.AddScoped<IEventRepository, EventRepository>();
+builder.Services.AddScoped<IRegistrationRepository, RegistrationRepository>();
+builder.Services.AddScoped<GetClubsQueryHandler>();
+builder.Services.AddScoped<GetClubByIdQueryHandler>();
+builder.Services.AddScoped<CreateClubCommandHandler>();
+builder.Services.AddScoped<CreateEventCommandHandler>();
+builder.Services.AddScoped<RegisterForEventCommandHandler>();
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(opts =>
@@ -139,5 +147,9 @@ app.UseCors("EduHubWeb");
 app.UseAuthentication();   // phải đứng TRƯỚC UseAuthorization
 app.UseRateLimiter();      // đặt sau Authentication để giới hạn theo từng người dùng
 app.UseAuthorization();
+app.MapGet("/healthz", () => Results.Ok(new { status = "Healthy" }));   // cho healthcheck của Docker
 app.MapControllers();
 app.Run();
+
+// Cho WebApplicationFactory<Program> dùng trong integration test
+public partial class Program;
