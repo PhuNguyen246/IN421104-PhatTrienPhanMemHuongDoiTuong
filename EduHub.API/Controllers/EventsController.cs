@@ -1,47 +1,79 @@
-using EduHub.API.Contracts;
-using EduHub.Application.Common;
-using EduHub.Application.Dtos;
-using EduHub.Application.Events;
+using EduHub.API.Security;
+using EduHub.Application.CheckIns;
+using EduHub.Domain.Entities;
+using EduHub.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 
 namespace EduHub.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-public class EventsController(GetEventsQueryHandler listHandler, EventService service) : ControllerBase
+[Authorize]
+public class EventsController(EduHubDbContext db, CheckInService checkIns) : ControllerBase
 {
-    // GET /api/events?clubId=&search=&page=1&pageSize=10 -> 200 (PagedResult)
+    private Guid CurrentMemberId => Guid.Parse(User.FindFirst("sub")!.Value);
+
     [HttpGet]
-    public async Task<ActionResult<PagedResult<EventDto>>> GetAll(
-        [FromQuery] Guid? clubId, [FromQuery] string? search,
-        [FromQuery] int page = 1, [FromQuery] int pageSize = 10, CancellationToken ct = default)
-        => Ok(await listHandler.HandleAsync(new GetEventsQuery(clubId, search, page, pageSize), ct));
+    public async Task<IActionResult> GetAll(CancellationToken ct) =>
+        Ok(await db.Events.Select(e => new { e.Id, e.Name, e.ClubId, e.StartTime, e.Capacity }).ToListAsync(ct));
 
-    // GET /api/events/{id} -> 200 / 404
-    [HttpGet("{id:guid}")]
-    public async Task<ActionResult<EventDto>> GetById(Guid id, CancellationToken ct)
-        => Ok(await service.GetByIdAsync(id, ct));
-
-    // POST /api/events -> 201 / 400
-    [HttpPost]
-    public async Task<ActionResult<EventDto>> Create(CreateEventRequest req, CancellationToken ct)
-    {
-        var dto = await service.CreateAsync(
-            new CreateEventCommand(req.Name, req.Description, req.ClubId, req.Location, req.StartTime, req.Capacity), ct);
-        return CreatedAtAction(nameof(GetById), new { id = dto.Id }, dto);
-    }
-
-    // PUT /api/events/{id} -> 200 / 400 / 404
-    [HttpPut("{id:guid}")]
-    public async Task<ActionResult<EventDto>> Update(Guid id, UpdateEventRequest req, CancellationToken ct)
-        => Ok(await service.UpdateAsync(id,
-            new UpdateEventCommand(req.Name, req.Description, req.Location, req.StartTime, req.Capacity), ct));
-
-    // DELETE /api/events/{id} -> 204 / 404
     [HttpDelete("{id:guid}")]
+    [Authorize(Policy = Policies.AdminOnly)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
-        await service.DeleteAsync(id, ct);
+        var ev = await db.Events.FindAsync([id], ct);
+        if (ev is null) return NotFound();
+        db.Events.Remove(ev);
+        await db.SaveChangesAsync(ct);
         return NoContent();
     }
+
+    /// <summary>Member (hoặc Admin) đăng ký sự kiện cho chính mình.</summary>
+    [HttpPost("{id:guid}/register")]
+    public async Task<IActionResult> Register(Guid id, CancellationToken ct)
+    {
+        if (!await db.Events.AnyAsync(e => e.Id == id, ct)) return NotFound();
+        var memberId = CurrentMemberId;
+        if (await db.Registrations.AnyAsync(r => r.MemberId == memberId && r.EventId == id, ct))
+            return Conflict(new { error = "Đã đăng ký sự kiện này rồi." });
+
+        var reg = Registration.Create(memberId, id);
+        reg.Confirm();
+        db.Registrations.Add(reg);
+        await db.SaveChangesAsync(ct);
+        return Created($"/api/events/{id}", new { registrationId = reg.Id, reg.Status });
+    }
+
+    /// <summary>Admin (hoặc người có claim qr.issue) tạo QR hạn 15 phút cho sự kiện.</summary>
+    [HttpPost("{id:guid}/generate-qr")]
+    [Authorize(Policy = Policies.CanIssueQr)]
+    public async Task<IActionResult> GenerateQr(Guid id, CancellationToken ct)
+    {
+        if (!await db.Events.AnyAsync(e => e.Id == id, ct)) return NotFound();
+        var qr = checkIns.GenerateQr(id);
+        return Ok(new { qrPayload = qr.Payload, expiresAt = qr.ExpiresAt });
+    }
+
+    /// <summary>Member quét QR để điểm danh.</summary>
+    [HttpPost("{id:guid}/checkin")]
+    [EnableRateLimiting("checkin")]   // chống thử QR hàng loạt
+    public async Task<IActionResult> CheckIn(Guid id, [FromBody] CheckInRequest req, CancellationToken ct)
+    {
+        var result = await checkIns.CheckInAsync(CurrentMemberId, id, req.QrPayload, ct);
+        return result.Outcome switch
+        {
+            CheckInOutcome.Success => Ok(new { message = "Check-in thành công", checkedInAt = result.CheckedInAt }),
+            CheckInOutcome.EventNotFound => NotFound(new { error = "Không tìm thấy sự kiện." }),
+            CheckInOutcome.InvalidQr => BadRequest(new { error = "QR không hợp lệ." }),
+            CheckInOutcome.ExpiredQr => BadRequest(new { error = "QR đã hết hạn (quá 15 phút)." }),
+            CheckInOutcome.NotRegistered => StatusCode(StatusCodes.Status403Forbidden, new { error = "Bạn chưa đăng ký sự kiện này." }),
+            CheckInOutcome.AlreadyCheckedIn => Conflict(new { error = "Bạn đã check-in rồi." }),
+            _ => StatusCode(500)
+        };
+    }
 }
+
+public record CheckInRequest(string QrPayload);

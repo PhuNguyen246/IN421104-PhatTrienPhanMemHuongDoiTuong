@@ -1,38 +1,50 @@
-# Ch04 — EF Core, PostgreSQL và Full API: EduHub Database (starter)
+# Bài tập Ch05 — Authentication và Security: JWT + QR Check-in (starter)
 
-Bài tập Ch04, đánh giá theo HĐ1.3 (Bài tập chương). Đọc đề bài đầy đủ ở `../de-bai.html` và rubric ở `../rubric.html`.
-CLO liên quan: CLO1, CLO2, CLO4 (và CLO5, CLO7 qua quy trình Pull Request và tự nghiên cứu).
+Đề bài đầy đủ: `../de-bai.html`. Rubric: `../rubric.html`. Đánh giá HĐ1.3 (Bài tập chương), CLO2, CLO4, CLO5, CLO7.
 
-Starter đã build được. Mọi chỗ cần bạn viết đều có `// TODO [Nhiệm vụ n]` khớp với đề bài.
-
-## Chạy
+## Chạy thử
 
 ```bash
-docker compose up -d                       # PostgreSQL 16 (DB_PORT=5433 nếu cổng 5432 đã bị chiếm)
-dotnet build
-dotnet test                                # test mẫu của Domain chạy ngay; các test Skip là việc của bạn
-dotnet ef migrations add Init --project EduHub.Infrastructure --startup-project EduHub.API
-dotnet run --project EduHub.API --urls http://localhost:5000     # Swagger: http://localhost:5000/swagger
+cd 02_Projects/ch05/starter
+docker compose up -d postgres            # PostgreSQL 16, DB "eduhub", mật khẩu mặc định "secret"
+dotnet build                             # starter build được ngay
+dotnet user-secrets set "JwtSettings:Secret" "chuoi-ngau-nhien-it-nhat-32-ky-tu-abcdef" --project EduHub.API
+dotnet test                              # 9 test đỏ cho đến khi bạn làm xong các TODO 6.x
+dotnet run --project EduHub.API          # mở /swagger
 ```
 
-Cài công cụ nếu chưa có: `dotnet tool install --global dotnet-ef`.
+Có thể thay user-secrets bằng biến môi trường `JwtSettings__Secret` (xem `.env.example`).
+Không commit secret thật.
 
-## Danh sách TODO theo nhiệm vụ
+## Danh sách TODO
 
-| Nhiệm vụ | Việc cần làm | Nơi làm |
+Mỗi `// TODO x.y` trong mã nguồn thuộc một nhiệm vụ của đề bài. Tìm nhanh bằng cách tìm `TODO` trong thư mục.
+
+| Nhiệm vụ | TODO | Nằm ở |
 |---|---|---|
-| 1. EF Core, PostgreSQL, migration, seeding (20đ) | `OnModelCreating`, `SeedAsync`, `AddDbContext`, tự động migrate khi khởi động, migration `Init` | `EduHubDbContext.cs`, `Program.cs` |
-| 2. Repository và Unit of Work (15đ) | `EfUnitOfWork`, các hàm truy vấn của repository, DI | `Repositories/*.cs` |
-| 3. CRUD, DTO, validation, phân trang (25đ) | `SearchAsync` (filter, order, skip/take), `EventService`, `ClubService`, `GetEventsQueryHandler`, validation trong `Requests.cs` | `EduHub.Application`, `Requests.cs` |
-| 4. Registration API (15đ) | đăng ký, hủy, danh sách đăng ký, các test Moq | `RegisterForEventCommand.cs`, `RegistrationQueries.cs`, `EfRegistrationRepository.cs`, `EduHub.Tests` |
-| 5. Dapper cho báo cáo (10đ) | câu SQL và `QueryAsync` | `DapperEventReportQuery.cs` |
-| 6. ProblemDetails và Serilog (15đ) | `GlobalExceptionHandler`, `AddProblemDetails`, cấu hình Serilog, log có cấu trúc | `GlobalExceptionHandler.cs`, `Program.cs`, `appsettings.json` |
+| 1. Argon2id | 1.1 đến 1.6 | `EduHub.Infrastructure/Auth/Argon2PasswordHasher.cs` |
+| | 1.7, 1.8 | `EduHub.API/Program.cs` (đăng ký hasher cho ứng dụng và cho Identity) |
+| 2. JWT access + refresh | 2.1 đến 2.3 | `EduHub.Infrastructure/Auth/JwtTokenService.cs` |
+| | 2.4 đến 2.6 | `EduHub.Application/Auth/LoginCommand.cs` |
+| | 2.7 đến 2.11 | `EduHub.Application/Auth/RefreshCommand.cs` |
+| | 2.12, 2.13 | `EduHub.API/Controllers/AuthController.cs` |
+| | 2.14 | `EduHub.API/Program.cs` (cấu hình JwtBearer) |
+| 3. Identity, role, claim, Policy | 3.1 đến 3.3 | `EduHub.Infrastructure/Persistence/Repositories.cs` |
+| | 3.4, 3.5 | `EduHub.API/Security/Policies.cs` |
+| | 3.6 đến 3.9 | `ClubsController.cs`, `EventsController.cs` |
+| | 3.10, 3.11 | `EduHub.API/Program.cs` (Identity, AddAuthorization) |
+| 4. QR check-in | 4.1 đến 4.6 | `EduHub.Infrastructure/Auth/QrTokenService.cs` |
+| | 4.7 đến 4.11 | `EduHub.Application/CheckIns/CheckInService.cs` |
+| 5. CORS, HTTPS, secret | 5.1 đến 5.3 | `EduHub.API/Program.cs` |
+| 6. Test | 6.1 đến 6.9 | `EduHub.Tests/` |
 
-## Ghi chú thiết kế cần bạn trả lời trong README của repo nộp bài
+## Đã viết sẵn (không cần sửa)
 
-1. Vì sao dự án này có `IEventRepository` nhưng không tạo `IMemberRepository` hay generic `IRepository<T>`?
-2. `IUnitOfWork` có cần thiết không khi `DbContext` đã là Unit of Work? Nêu một lý do giữ và một lý do bỏ.
+- Entity `Club`, `Event`, `Registration`, `CheckIn`, `RefreshToken`; `IdentityDbContext`, seed 3 tài khoản mẫu
+- `RefreshTokens.Hash` (băm SHA-256 refresh token), `IssueAsync` (phát cặp token), `IdentityArgon2Hasher` (cầu nối Argon2id cho Identity)
+- Rate limiting cho đăng nhập và check-in, Swagger có nút Authorize
+- Lớp hỗ trợ test: `ManualClock` (đồng hồ giả), `InMemoryRefreshTokenStore`, `TestAccounts`
 
-## Quy trình nộp bài
+## Quy ước nộp bài
 
-Làm trên nhánh `feature/ch04-<mssv>`, mỗi tính năng một commit theo Conventional Commits (ví dụ `feat(db): add EF Core mappings and Init migration`), rồi mở Pull Request về `main`, mô tả đủ what, why, how to test.
+Nhánh `ch05/<MSSV>`, commit theo Conventional Commits viết bằng tiếng Anh, mở Pull Request về `main` và tag giảng viên.

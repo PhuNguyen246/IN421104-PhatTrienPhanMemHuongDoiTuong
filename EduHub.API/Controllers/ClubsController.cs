@@ -1,45 +1,41 @@
-using EduHub.API.Contracts;
-using EduHub.Application.Clubs;
-using EduHub.Application.Common;
-using EduHub.Application.Dtos;
+using EduHub.API.Security;
+using EduHub.Domain.Entities;
+using EduHub.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace EduHub.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-public class ClubsController(ClubService service) : ControllerBase
+[Authorize]   // phải đăng nhập mới được gọi mọi action (thiếu token -> 401)
+public class ClubsController(EduHubDbContext db) : ControllerBase
 {
-    // GET /api/clubs?search=keyword&page=1&pageSize=10 -> 200 { items, totalCount, page, pageSize }
     [HttpGet]
-    public async Task<ActionResult<PagedResult<ClubDto>>> Search(
-        [FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 10,
-        CancellationToken ct = default)
-        => Ok(await service.SearchAsync(new SearchClubsQuery(search, page, pageSize), ct));
+    public async Task<IActionResult> GetAll(CancellationToken ct) =>
+        Ok(await db.Clubs.Select(c => new { c.Id, c.Name, c.Description }).ToListAsync(ct));
 
-    // GET /api/clubs/{id} -> 200 / 404
-    [HttpGet("{id:guid}")]
-    public async Task<ActionResult<ClubDto>> GetById(Guid id, CancellationToken ct)
-        => Ok(await service.GetByIdAsync(id, ct));
-
-    // POST /api/clubs -> 201 / 400
     [HttpPost]
-    public async Task<ActionResult<ClubDto>> Create(SaveClubRequest req, CancellationToken ct)
+    [Authorize(Policy = Policies.AdminOnly)]
+    public async Task<IActionResult> Create([FromBody] CreateClubRequest req, CancellationToken ct)
     {
-        var dto = await service.CreateAsync(new SaveClubCommand(req.Name, req.Description), ct);
-        return CreatedAtAction(nameof(GetById), new { id = dto.Id }, dto);
+        var club = Club.Create(req.Name, req.Description ?? "");
+        db.Clubs.Add(club);
+        await db.SaveChangesAsync(ct);
+        return Created($"/api/clubs/{club.Id}", new { club.Id, club.Name });
     }
 
-    // PUT /api/clubs/{id} -> 200 / 400 / 404
-    [HttpPut("{id:guid}")]
-    public async Task<ActionResult<ClubDto>> Update(Guid id, SaveClubRequest req, CancellationToken ct)
-        => Ok(await service.UpdateAsync(id, new SaveClubCommand(req.Name, req.Description), ct));
-
-    // DELETE /api/clubs/{id} -> 204 / 404
     [HttpDelete("{id:guid}")]
+    [Authorize(Policy = Policies.AdminOnly)]   // Member -> 403
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
-        await service.DeleteAsync(id, ct);
+        var club = await db.Clubs.FindAsync([id], ct);
+        if (club is null) return NotFound();
+        db.Clubs.Remove(club);
+        await db.SaveChangesAsync(ct);
         return NoContent();
     }
 }
+
+public record CreateClubRequest(string Name, string? Description);

@@ -13,27 +13,11 @@ public class Event
 
     private Event() { }
 
-    public static Event Create(string name, Guid clubId, DateTime startTime, int capacity,
-        string? description = null, string? location = null)
+    public static Event Create(string name, Guid clubId, DateTime startTime, int capacity)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (capacity <= 0) throw new ArgumentException("Capacity must be positive");
-        return new Event
-        {
-            Name = name, ClubId = clubId, StartTime = startTime, Capacity = capacity,
-            Description = description ?? string.Empty, Location = location ?? string.Empty
-        };
-    }
-
-    public void Update(string name, string? description, string? location, DateTime startTime, int capacity)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (capacity <= 0) throw new ArgumentException("Capacity must be positive");
-        Name = name;
-        Description = description ?? string.Empty;
-        Location = location ?? string.Empty;
-        StartTime = startTime;
-        Capacity = capacity;
+        return new Event { Name = name, ClubId = clubId, StartTime = startTime, Capacity = capacity };
     }
 
     public bool IsFull(int registrationCount) => registrationCount >= Capacity;
