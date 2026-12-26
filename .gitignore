@@ -1,8 +1,10 @@
 bin/
 obj/
-.vs/
 .idea/
+.vs/
 *.user
+*.suo
 .env
-.DS_Store
+appsettings.*.local.json
 TestResults/
+.DS_Store
