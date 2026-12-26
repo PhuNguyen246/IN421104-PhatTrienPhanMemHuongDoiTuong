@@ -1,44 +1,43 @@
-# Ch01 — Phân tích yêu cầu và Domain Modeling EduHub (starter)
+# Ch03 — Clean Architecture + REST API: EduHub Skeleton
 
-Bài tập chương 1 của IN4211, chấm theo HĐ1.3 (bài tập chương). Liên quan CLO1, CLO4, CLO5.
-Đề bài đầy đủ và rubric: `../de-bai.html`, `../rubric.html`.
+Starter của Bài tập Ch03. Hoàn thành các đoạn `// TODO` (đánh số 1 đến 8), thêm 1 test mới, rồi nộp bằng Pull Request.
+Yêu cầu đầy đủ và thang điểm: xem `de-bai.html` và `rubric.html` trong thư mục cha.
 
-## Cần làm
+## Cấu trúc
 
-1. `docs/user-stories.md`: viết ít nhất 5 User Story, mỗi story có ít nhất 2 tiêu chí nghiệm thu, đủ 3 vai trò.
-2. `docs/class-diagram.md`: vẽ sơ đồ lớp sơ bộ của 5 class (thuộc tính, khoá ngoại, bội số quan hệ).
-3. `Ch01.Console/Domain/`: hoàn thiện 5 class `Member`, `Club`, `Event`, `Registration`, `CheckIn`
-   theo các đoạn `// TODO` (private set, constructor private, factory `Create(...)`, ít nhất một method hành vi).
-4. `Ch01.Console/Program.cs`: viết demo luồng tạo CLB, thêm thành viên, tạo sự kiện, đăng ký, xác nhận, check-in, báo cáo tham dự.
-5. Nộp bài bằng Pull Request (xem mục Nộp bài).
-
-Starter là bộ khung tuỳ chọn: bạn có thể tự tạo solution từ đầu với cấu trúc `Domain/` như đề bài.
-
-## Chạy và build
-
-```bash
-dotnet build Ch01.Console.sln
-dotnet run --project Ch01.Console
+```
+EduHub.Domain/          Entity + interface repository (không phụ thuộc lớp nào)
+EduHub.Application/     Handler của từng use case (phụ thuộc Domain)
+EduHub.Infrastructure/  Repository lưu trong bộ nhớ (phụ thuộc Application)
+EduHub.API/             Controller, Swagger, Program.cs (phụ thuộc Application + Infrastructure)
+EduHub.Tests/           Unit test lớp Application, mock repository bằng Moq
 ```
 
-Starter build được ngay khi chưa làm (các class còn trống). Khi hoàn thành, chương trình phải in:
-thông tin thành viên, thông tin CLB, thông tin sự kiện (số đăng ký / sức chứa), thông tin check-in và báo cáo tham dự.
+## Danh sách TODO
 
-## Nộp bài
+| TODO | Tệp | Việc cần làm |
+|---|---|---|
+| 1a–1e | `EduHub.Infrastructure/Repositories/InMemoryClubRepository.cs` | 5 phương thức của kho CLB |
+| 2 | `EduHub.Application/Clubs/GetClubsQuery.cs` | Handler lấy danh sách |
+| 3 | `EduHub.Application/Clubs/GetClubByIdQuery.cs` | Handler lấy theo Id |
+| 4a–4d | `EduHub.Application/Clubs/CreateClubCommand.cs` | Kiểm tra tên, tạo và lưu CLB |
+| 5 | `EduHub.Application/Clubs/DeleteClubCommand.cs` | Handler xoá |
+| 6a–6c | `EduHub.API/Program.cs` | Đăng ký DI |
+| 7 | `EduHub.API/Program.cs` | Cấu hình Swagger |
+| 8a–8i | `EduHub.API/Controllers/ClubsController.cs` | 4 endpoint và status code |
+
+## Chạy
 
 ```bash
-git switch -c ch01/<MSSV>
-git add .
-git commit -m "feat(domain): add Member and Club"
-git push -u origin ch01/<MSSV>
+dotnet build EduHub.sln      # starter build được ngay (0 lỗi)
+dotnet test                  # ban đầu 4 test đỏ; làm xong TODO thì xanh
+dotnet run --project EduHub.API   # http://localhost:5000/swagger
 ```
 
-Mở Pull Request về `main`, tag giảng viên, mô tả đủ what, why, how to test.
-Commit theo Conventional Commits (`type(scope): subject`), ít nhất 3 commit.
+Sau khi thêm test thứ 5 (lấy CLB theo Id, mock bằng Moq), `dotnet test` phải báo 5 passed.
+Không sửa 4 test có sẵn.
 
-## Tài liệu tham khảo
+## Quy ước nộp bài
 
-- [C# classes](https://learn.microsoft.com/dotnet/csharp/fundamentals/types/classes)
-- [C# properties](https://learn.microsoft.com/dotnet/csharp/programming-guide/classes-and-structs/properties)
-- [C# constructors](https://learn.microsoft.com/dotnet/csharp/programming-guide/classes-and-structs/constructors)
-- [Conventional Commits](https://www.conventionalcommits.org/vi/v1.0.0/)
+- Làm trên nhánh riêng (ví dụ `feature/ch03-skeleton`), commit theo Conventional Commits: `feat(club): ...`, `test(club): ...`.
+- Tạo Pull Request về `main`, mô tả đủ what, why, how to test.
